@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { BarChart2, CheckSquare, FileText, LayoutDashboard, Tag, Users, X } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
+import logo from '../../assets/logohilton.svg'
 
 function NavItem({ to, label, Icon }) {
   return (
@@ -46,13 +47,8 @@ export default function Sidebar({ open, onClose }) {
         ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
       `}
     >
-      <div className="flex items-center justify-between h-16 px-4 border-b border-slate-700">
-        <div className="flex items-center gap-2">
-          <div className="h-8 w-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm">
-            FL
-          </div>
-          <span className="text-white font-semibold text-sm">FlowLite</span>
-        </div>
+      <div className="flex items-center justify-between p-4 border-b border-slate-700">
+        <img src={logo} alt="Logo" className="h-10 w-auto" />
         <button onClick={onClose} className="lg:hidden text-slate-400 hover:text-white p-1">
           <X className="h-4 w-4" />
         </button>
