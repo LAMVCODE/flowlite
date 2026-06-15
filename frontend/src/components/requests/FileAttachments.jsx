@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import {
   Archive,
   Download,
+  Eye,
   File,
   FileImage,
   FileSpreadsheet,
@@ -27,6 +28,8 @@ const MIME_CONFIG = {
   'application/zip': { Icon: Archive, color: 'text-yellow-500', bg: 'bg-yellow-50' },
 }
 
+const PREVIEWABLE_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/gif'])
+
 function getMimeConfig(mimeType) {
   return MIME_CONFIG[mimeType] ?? { Icon: File, color: 'text-gray-500', bg: 'bg-gray-50' }
 }
@@ -37,12 +40,63 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+function PreviewModal({ file, onClose }) {
+  if (!file) return null
+  const isImage = file.mime_type.startsWith('image/')
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/70" onClick={onClose} />
+      <div className="relative bg-white rounded-xl shadow-2xl w-full max-w-4xl flex flex-col z-10 max-h-[90vh]">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 flex-shrink-0">
+          <p className="text-sm font-medium text-gray-900 truncate pr-4">{file.original_filename}</p>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <a
+              href={file.download_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Descargar
+            </a>
+            <button
+              onClick={onClose}
+              className="p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        {/* Preview body */}
+        <div className="flex-1 overflow-auto bg-gray-100 flex items-center justify-center" style={{ minHeight: '60vh', maxHeight: '70vh' }}>
+          {isImage ? (
+            <img
+              src={file.preview_url}
+              alt={file.original_filename}
+              className="max-w-full max-h-full object-contain"
+            />
+          ) : (
+            <iframe
+              src={file.preview_url}
+              title={file.original_filename}
+              className="w-full h-full border-0"
+              style={{ minHeight: '70vh' }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function FileAttachments({ requestId, requestStatus, requesterId }) {
   const { user } = useAuth()
   const fileInputRef = useRef(null)
   const [isDragging, setIsDragging]   = useState(false)
   const [pendingFiles, setPendingFiles] = useState([])
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [previewFile, setPreviewFile]   = useState(null)
 
   const { data, isLoading }  = useFilesList(requestId)
   const uploadMut            = useUploadFiles()
@@ -116,6 +170,7 @@ export default function FileAttachments({ requestId, requestStatus, requesterId 
         <ul className="space-y-2 mb-4">
           {files.map((file) => {
             const { Icon, color, bg } = getMimeConfig(file.mime_type)
+            const canPreview = PREVIEWABLE_MIME_TYPES.has(file.mime_type)
             return (
               <li
                 key={file.id}
@@ -135,6 +190,15 @@ export default function FileAttachments({ requestId, requestStatus, requesterId 
                   </p>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
+                  {canPreview && (
+                    <button
+                      onClick={() => setPreviewFile(file)}
+                      className="p-1.5 text-gray-500 hover:text-purple-600 hover:bg-purple-50 rounded-lg"
+                      title="Ver"
+                    >
+                      <Eye className="h-4 w-4" />
+                    </button>
+                  )}
                   <a
                     href={file.download_url}
                     target="_blank"
@@ -226,6 +290,9 @@ export default function FileAttachments({ requestId, requestStatus, requesterId 
           )}
         </div>
       )}
+
+      {/* Preview modal */}
+      <PreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
 
       {/* Delete confirmation */}
       {deleteTarget && (

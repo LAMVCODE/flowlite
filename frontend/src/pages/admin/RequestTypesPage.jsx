@@ -25,7 +25,7 @@ function Field({ label, error, children }) {
 }
 
 function TypeModal({ open, onClose, type, onCreate, onUpdate, loading, approvers }) {
-  const [form, setForm] = useState({ name: '', description: '', default_approver_id: '' })
+  const [form, setForm] = useState({ name: '', description: '', default_approver_id: '', second_approver_id: '' })
   const [errors, setErrors] = useState({})
   const isEdit = !!type
 
@@ -34,8 +34,13 @@ function TypeModal({ open, onClose, type, onCreate, onUpdate, loading, approvers
       setErrors({})
       setForm(
         type
-          ? { name: type.name, description: type.description ?? '', default_approver_id: type.default_approver?.id ?? '' }
-          : { name: '', description: '', default_approver_id: '' }
+          ? {
+              name: type.name,
+              description: type.description ?? '',
+              default_approver_id: type.default_approver?.id ?? '',
+              second_approver_id: type.second_approver?.id ?? '',
+            }
+          : { name: '', description: '', default_approver_id: '', second_approver_id: '' }
       )
     }
   }, [open, type])
@@ -44,11 +49,19 @@ function TypeModal({ open, onClose, type, onCreate, onUpdate, loading, approvers
     e.preventDefault()
     const errs = {}
     if (!form.name.trim() || form.name.trim().length < 2) errs.name = 'Mínimo 2 caracteres'
+    if (
+      form.default_approver_id &&
+      form.second_approver_id &&
+      form.default_approver_id === form.second_approver_id
+    ) {
+      errs.second_approver_id = 'El segundo aprobador debe ser diferente al primero'
+    }
     if (Object.keys(errs).length) { setErrors(errs); return }
     const data = {
       name: form.name.trim(),
       description: form.description.trim() || null,
       default_approver_id: form.default_approver_id || null,
+      second_approver_id: form.second_approver_id || null,
     }
     isEdit ? onUpdate({ id: type.id, data }) : onCreate(data)
   }
@@ -87,6 +100,20 @@ function TypeModal({ open, onClose, type, onCreate, onUpdate, loading, approvers
               className={inputCls(false)}
             >
               <option value="">Sin aprobador</option>
+              {approvers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.role === 'admin' ? 'Admin' : 'Aprobador'})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Segundo aprobador (opcional)" error={errors.second_approver_id}>
+            <select
+              value={form.second_approver_id}
+              onChange={(e) => setForm({ ...form, second_approver_id: e.target.value })}
+              className={inputCls(errors.second_approver_id)}
+            >
+              <option value="">Sin segundo aprobador</option>
               {approvers.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name} ({u.role === 'admin' ? 'Admin' : 'Aprobador'})
@@ -145,7 +172,7 @@ function DeactivateModal({ open, onClose, type, onConfirm, loading }) {
 function SkeletonRow() {
   return (
     <tr>
-      {[...Array(6)].map((_, i) => (
+      {[...Array(7)].map((_, i) => (
         <td key={i} className="px-4 py-3">
           <div className="h-4 bg-gray-200 rounded animate-pulse" />
         </td>
@@ -204,7 +231,7 @@ export default function RequestTypesPage() {
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-200">
               <tr>
-                {['Nombre', 'Descripción', 'Aprobador', 'Estado', 'Creado', 'Acciones'].map((h) => (
+                {['Nombre', 'Descripción', 'Aprobador', '2° Aprobador', 'Estado', 'Creado', 'Acciones'].map((h) => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
                     {h}
                   </th>
@@ -217,7 +244,7 @@ export default function RequestTypesPage() {
                 : types.length === 0
                 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-gray-400">
+                    <td colSpan={7} className="px-4 py-10 text-center text-sm text-gray-400">
                       No hay tipos de solicitud creados aún
                     </td>
                   </tr>
@@ -232,6 +259,9 @@ export default function RequestTypesPage() {
                     </td>
                     <td className="px-4 py-3 text-gray-600">
                       {rt.default_approver ? rt.default_approver.name : <span className="text-gray-400 italic">Sin asignar</span>}
+                    </td>
+                    <td className="px-4 py-3 text-gray-600">
+                      {rt.second_approver ? rt.second_approver.name : <span className="text-gray-400">—</span>}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${rt.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>

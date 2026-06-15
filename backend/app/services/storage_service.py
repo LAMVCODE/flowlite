@@ -8,6 +8,7 @@ from app.config import settings
 
 BUCKET_NAME = "request-files"
 SIGNED_URL_EXPIRY = 3600
+PREVIEWABLE_MIME_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/gif"}
 
 
 def _client():
@@ -68,6 +69,24 @@ def get_signed_url(storage_path: str) -> str:
             status_code=503,
             detail="Servicio de archivos no disponible temporalmente",
         ) from exc
+
+
+def get_preview_url(storage_path: str, mime_type: str) -> str:
+    if mime_type not in PREVIEWABLE_MIME_TYPES:
+        return get_signed_url(storage_path)
+    try:
+        res = _client().storage.from_(BUCKET_NAME).create_signed_url(
+            path=storage_path,
+            expires_in=SIGNED_URL_EXPIRY,
+            options={"download": False},
+        )
+        if isinstance(res, dict):
+            url = res.get("signedURL") or res.get("signedUrl") or res.get("signed_url", "")
+        else:
+            url = getattr(res, "signed_url", None) or getattr(res, "signedURL", None) or ""
+        return url if url else get_signed_url(storage_path)
+    except Exception:
+        return get_signed_url(storage_path)
 
 
 def delete_file(storage_path: str) -> bool:

@@ -16,5 +16,7 @@ class RequestType(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     default_approver_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    second_approver_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
 
     default_approver = relationship("User", foreign_keys=[default_approver_id])
+    second_approver = relationship("User", foreign_keys=[second_approver_id])

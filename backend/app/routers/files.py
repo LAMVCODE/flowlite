@@ -77,6 +77,7 @@ def _build_file_response(f: RequestFile) -> FileResponse:
         uploaded_at=f.uploaded_at,
         uploaded_by=f.uploaded_by,
         download_url=storage_service.get_signed_url(f.storage_path),
+        preview_url=storage_service.get_preview_url(f.storage_path, f.mime_type),
     )
 
 
@@ -197,6 +198,32 @@ def download_file(
         raise HTTPException(status_code=404, detail="Archivo no encontrado")
 
     url = storage_service.get_signed_url(rf.storage_path)
+    return RedirectResponse(url=url, status_code=302)
+
+
+@router.get("/{request_id}/files/{file_id}/preview")
+def preview_file(
+    request_id: UUID,
+    file_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    req = db.execute(select(Request).where(Request.id == request_id)).scalar_one_or_none()
+    if not req:
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada")
+    if not _can_view(current_user, req, db):
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+    rf = db.execute(
+        select(RequestFile).where(
+            RequestFile.id == file_id,
+            RequestFile.request_id == request_id,
+        )
+    ).scalar_one_or_none()
+    if not rf:
+        raise HTTPException(status_code=404, detail="Archivo no encontrado")
+
+    url = storage_service.get_preview_url(rf.storage_path, rf.mime_type)
     return RedirectResponse(url=url, status_code=302)
 
 

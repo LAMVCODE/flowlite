@@ -26,15 +26,18 @@ const PRIORITY_CONFIG = {
 
 const STEP_STATUS_CONFIG = {
   pending:              { label: 'Pendiente',            className: 'bg-yellow-100 text-yellow-700' },
+  waiting:              { label: 'En espera',            className: 'bg-gray-100 text-gray-600' },
   approved:             { label: 'Aprobado',             className: 'bg-green-100 text-green-700' },
   rejected:             { label: 'Rechazado',            className: 'bg-red-100 text-red-700' },
   correction_requested: { label: 'Corrección solicitada', className: 'bg-orange-100 text-orange-700' },
+  cancelled:            { label: 'Cancelado',            className: 'bg-gray-200 text-gray-700' },
 }
 
 const ACTION_CONFIG = {
   created:              { label: 'creó la solicitud',     Icon: CircleDot,    color: 'text-gray-500',   bg: 'bg-gray-100' },
   submitted:            { label: 'envió a aprobación',   Icon: Send,          color: 'text-blue-500',   bg: 'bg-blue-100' },
   approved:             { label: 'aprobó la solicitud',  Icon: CheckCircle2,  color: 'text-green-500',  bg: 'bg-green-100' },
+  approved_step1:       { label: 'aprobó el primer paso — pendiente segunda aprobación', Icon: CheckCircle2, color: 'text-green-500', bg: 'bg-green-100' },
   rejected:             { label: 'rechazó la solicitud', Icon: XCircle,       color: 'text-red-500',    bg: 'bg-red-100' },
   correction_requested: { label: 'solicitó corrección',  Icon: AlertCircle,   color: 'text-orange-500', bg: 'bg-orange-100' },
   cancelled:            { label: 'canceló la solicitud', Icon: Ban,           color: 'text-gray-400',   bg: 'bg-gray-100' },
@@ -435,29 +438,35 @@ export default function RequestDetailPage() {
                 <p className="text-sm text-gray-400 italic">Sin aprobador asignado</p>
               ) : (
                 <div className="space-y-4">
-                  {request.approval_steps.map((step) => {
-                    const sc = STEP_STATUS_CONFIG[step.status] ?? { label: step.status, className: 'bg-gray-100 text-gray-600' }
-                    return (
-                      <div key={step.id} className="space-y-2">
-                        <div className="flex items-center gap-2.5">
-                          <Avatar name={step.approver?.name} size="sm" />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-gray-900 truncate">{step.approver?.name}</p>
-                            <p className="text-xs text-gray-500 truncate">{step.approver?.email}</p>
+                  {[...request.approval_steps]
+                    .sort((a, b) => a.step_order - b.step_order)
+                    .map((step) => {
+                      const sc = STEP_STATUS_CONFIG[step.status] ?? { label: step.status, className: 'bg-gray-100 text-gray-600' }
+                      return (
+                        <div key={step.id} className="space-y-2">
+                          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
+                            Paso {step.step_order}
+                          </p>
+                          <div className="flex items-center gap-2.5">
+                            <Avatar name={step.approver?.name} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-medium text-gray-900 truncate">{step.approver?.name}</p>
+                              <p className="text-xs text-gray-500 truncate">{step.approver?.email}</p>
+                            </div>
+                            <span className={`flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${sc.className}`}>
+                              {sc.label}
+                            </span>
                           </div>
-                          <span className={`flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${sc.className}`}>
-                            {sc.label}
-                          </span>
+                          {step.comment && (
+                            <p className="text-xs text-gray-500 italic ml-9">"{step.comment}"</p>
+                          )}
+                          {step.decided_at && (
+                            <p className="text-xs text-gray-400 ml-9">{formatDateTime(step.decided_at)}</p>
+                          )}
                         </div>
-                        {step.comment && (
-                          <p className="text-xs text-gray-500 italic ml-9">"{step.comment}"</p>
-                        )}
-                        {step.decided_at && (
-                          <p className="text-xs text-gray-400 ml-9">{formatDateTime(step.decided_at)}</p>
-                        )}
-                      </div>
-                    )
-                  })}
+                      )
+                    })
+                  }
                 </div>
               )}
             </div>

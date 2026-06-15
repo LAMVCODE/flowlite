@@ -173,8 +173,8 @@ def create_request(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if current_user.role not in ("requester", "admin"):
-        raise HTTPException(status_code=403, detail="Solo solicitantes y administradores pueden crear solicitudes")
+    if current_user.role not in ("admin", "requester", "approver"):
+        raise HTTPException(status_code=403, detail="No tienes permisos para crear solicitudes")
 
     rt = db.execute(
         select(RequestType).where(
@@ -207,6 +207,13 @@ def create_request(
             step_order=1,
             status="pending",
         ))
+        if rt.second_approver_id:
+            db.add(ApprovalStep(
+                request_id=req.id,
+                approver_id=rt.second_approver_id,
+                step_order=2,
+                status="waiting",
+            ))
 
     db.add(AuditLog(request_id=req.id, actor_id=current_user.id, action="created", detail="Solicitud creada"))
     db.commit()
@@ -275,6 +282,10 @@ def submit_request(
     if req.status == "in_correction":
         for step in req.approval_steps:
             if step.status == "correction_requested":
+                # Step 1 correction → back to pending; later step → back to waiting (sequential flow)
+                step.status = "pending" if step.step_order == 1 else "waiting"
+            elif step.status == "approved" and step.step_order == 1:
+                # Step 1 was approved before step 2 requested correction; reset it
                 step.status = "pending"
 
     pending_steps = [s for s in req.approval_steps if s.status == "pending"]
@@ -321,21 +332,27 @@ def approve_request(
         raise HTTPException(status_code=403, detail="Se requiere rol aprobador o administrador")
 
     req = db.execute(
-        select(Request).options(selectinload(Request.requester))
-        .where(Request.id == request_id)
+        select(Request).options(
+            selectinload(Request.requester),
+            selectinload(Request.approval_steps).selectinload(ApprovalStep.approver),
+        ).where(Request.id == request_id)
     ).scalar_one_or_none()
     if not req or req.company_id != current_user.company_id:
         raise HTTPException(status_code=404, detail="Solicitud no encontrada")
 
-    step = db.execute(
-        select(ApprovalStep).where(
-            ApprovalStep.request_id == request_id,
-            ApprovalStep.approver_id == current_user.id,
-            ApprovalStep.status == "pending",
-        )
-    ).scalar_one_or_none()
+    step = next(
+        (s for s in req.approval_steps if s.approver_id == current_user.id and s.status == "pending"),
+        None,
+    )
     if not step:
         raise HTTPException(status_code=400, detail="No tienes un paso de aprobación pendiente para esta solicitud")
+
+    # Find next sequential step (waiting or already pending from a resubmit)
+    next_step = next(
+        (s for s in req.approval_steps
+         if s.step_order == step.step_order + 1 and s.status in ("waiting", "pending")),
+        None,
+    )
 
     # Capture email data before commit
     _email = {
@@ -343,29 +360,59 @@ def approve_request(
         "requester_name": req.requester.name,
         "request_title": req.title,
     }
+    _email_next = None
+    _next_was_waiting = False
+    if next_step and next_step.approver:
+        _next_was_waiting = next_step.status == "waiting"
+        _email_next = {
+            "approver_email": next_step.approver.email,
+            "approver_name": next_step.approver.name,
+        }
 
     step.status = "approved"
     step.decided_at = datetime.now(timezone.utc)
     step.comment = body.comment
-    req.status = "approved"
 
-    db.add(AuditLog(
-        request_id=req.id,
-        actor_id=current_user.id,
-        action="approved",
-        detail=body.comment or "Solicitud aprobada",
-    ))
-    db.commit()
+    if next_step:
+        if _next_was_waiting:
+            next_step.status = "pending"
+        db.add(AuditLog(
+            request_id=req.id,
+            actor_id=current_user.id,
+            action="approved_step1",
+            detail=f"Aprobado por {current_user.name}. Pendiente segunda aprobación.",
+        ))
+        db.commit()
 
-    email_service.notify_request_approved(
-        requester_email=_email["requester_email"],
-        requester_name=_email["requester_name"],
-        approver_name=current_user.name,
-        request_title=_email["request_title"],
-        request_id=str(request_id),
-        comment=body.comment,
-        frontend_url=settings.FRONTEND_URL,
-    )
+        if _email_next and _next_was_waiting:
+            email_service.notify_second_approver(
+                approver_email=_email_next["approver_email"],
+                approver_name=_email_next["approver_name"],
+                first_approver_name=current_user.name,
+                requester_name=_email["requester_name"],
+                request_title=_email["request_title"],
+                request_id=str(request_id),
+                frontend_url=settings.FRONTEND_URL,
+            )
+    else:
+        req.status = "approved"
+        db.add(AuditLog(
+            request_id=req.id,
+            actor_id=current_user.id,
+            action="approved",
+            detail=body.comment or "Solicitud aprobada",
+        ))
+        db.commit()
+
+        email_service.notify_request_approved(
+            requester_email=_email["requester_email"],
+            requester_name=_email["requester_name"],
+            approver_name=current_user.name,
+            request_title=_email["request_title"],
+            request_id=str(request_id),
+            comment=body.comment,
+            frontend_url=settings.FRONTEND_URL,
+        )
 
     return _build_detail(_reload_detail(request_id, db))
 
@@ -381,19 +428,18 @@ def reject_request(
         raise HTTPException(status_code=403, detail="Se requiere rol aprobador o administrador")
 
     req = db.execute(
-        select(Request).options(selectinload(Request.requester))
-        .where(Request.id == request_id)
+        select(Request).options(
+            selectinload(Request.requester),
+            selectinload(Request.approval_steps),
+        ).where(Request.id == request_id)
     ).scalar_one_or_none()
     if not req or req.company_id != current_user.company_id:
         raise HTTPException(status_code=404, detail="Solicitud no encontrada")
 
-    step = db.execute(
-        select(ApprovalStep).where(
-            ApprovalStep.request_id == request_id,
-            ApprovalStep.approver_id == current_user.id,
-            ApprovalStep.status == "pending",
-        )
-    ).scalar_one_or_none()
+    step = next(
+        (s for s in req.approval_steps if s.approver_id == current_user.id and s.status == "pending"),
+        None,
+    )
     if not step:
         raise HTTPException(status_code=400, detail="No tienes un paso de aprobación pendiente para esta solicitud")
 
@@ -408,6 +454,10 @@ def reject_request(
     step.decided_at = datetime.now(timezone.utc)
     step.comment = body.comment
     req.status = "rejected"
+
+    for s in req.approval_steps:
+        if s.status == "waiting":
+            s.status = "cancelled"
 
     db.add(AuditLog(
         request_id=req.id,

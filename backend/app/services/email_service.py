@@ -177,6 +177,30 @@ def notify_request_closed(
     )
 
 
+def notify_second_approver(
+    approver_email: str,
+    approver_name: str,
+    first_approver_name: str,
+    requester_name: str,
+    request_title: str,
+    request_id: str,
+    frontend_url: str,
+) -> bool:
+    url = f"{frontend_url}/requests/{request_id}"
+    body = (
+        f"<p>Hola {approver_name},</p>"
+        f"<p><strong>{first_approver_name}</strong> ya aprobó la siguiente solicitud de "
+        f"<strong>{requester_name}</strong>. Ahora requiere tu revisión:</p>"
+        f'<div class="request-card"><div class="title">{request_title}</div></div>'
+        f'<a href="{url}" class="btn btn-primary">Revisar solicitud</a>'
+    )
+    return send_email(
+        to=approver_email,
+        subject=f"Solicitud lista para tu revisión — {request_title}",
+        html=_wrap(body),
+    )
+
+
 def notify_request_cancelled(
     approver_email: str,
     approver_name: str,

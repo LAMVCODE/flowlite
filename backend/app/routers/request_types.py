@@ -37,6 +37,17 @@ def _validate_approver(approver_id: Optional[UUID], company_id, db: Session) -> 
         )
 
 
+def _reload(rt_id: UUID, db: Session) -> RequestType:
+    return db.execute(
+        select(RequestType)
+        .options(
+            selectinload(RequestType.default_approver),
+            selectinload(RequestType.second_approver),
+        )
+        .where(RequestType.id == rt_id)
+    ).scalar_one()
+
+
 @router.get("", response_model=List[RequestTypeResponse])
 def list_request_types(
     include_inactive: bool = Query(False),
@@ -49,7 +60,10 @@ def list_request_types(
 
     return db.execute(
         select(RequestType)
-        .options(selectinload(RequestType.default_approver))
+        .options(
+            selectinload(RequestType.default_approver),
+            selectinload(RequestType.second_approver),
+        )
         .where(*conditions)
         .order_by(RequestType.name)
     ).scalars().all()
@@ -63,6 +77,17 @@ def create_request_type(
 ):
     require_admin(current_user)
     _validate_approver(body.default_approver_id, current_user.company_id, db)
+    _validate_approver(body.second_approver_id, current_user.company_id, db)
+
+    if (
+        body.default_approver_id
+        and body.second_approver_id
+        and body.default_approver_id == body.second_approver_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El segundo aprobador debe ser diferente al primero",
+        )
 
     existing = db.execute(
         select(RequestType).where(
@@ -78,14 +103,12 @@ def create_request_type(
         name=body.name,
         description=body.description,
         default_approver_id=body.default_approver_id,
+        second_approver_id=body.second_approver_id,
     )
     db.add(rt)
     db.commit()
 
-    rt = db.execute(
-        select(RequestType).options(selectinload(RequestType.default_approver)).where(RequestType.id == rt.id)
-    ).scalar_one()
-    return rt
+    return _reload(rt.id, db)
 
 
 @router.put("/{rt_id}", response_model=RequestTypeResponse)
@@ -121,13 +144,21 @@ def update_request_type(
     if "default_approver_id" in body.model_fields_set:
         _validate_approver(body.default_approver_id, current_user.company_id, db)
         rt.default_approver_id = body.default_approver_id
+    if "second_approver_id" in body.model_fields_set:
+        _validate_approver(body.second_approver_id, current_user.company_id, db)
+        rt.second_approver_id = body.second_approver_id
+
+    # Validate both approvers are different after applying updates
+    effective_first = rt.default_approver_id
+    effective_second = rt.second_approver_id
+    if effective_first and effective_second and effective_first == effective_second:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El segundo aprobador debe ser diferente al primero",
+        )
 
     db.commit()
-
-    rt = db.execute(
-        select(RequestType).options(selectinload(RequestType.default_approver)).where(RequestType.id == rt_id)
-    ).scalar_one()
-    return rt
+    return _reload(rt_id, db)
 
 
 @router.delete("/{rt_id}")

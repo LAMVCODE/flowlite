@@ -21,6 +21,7 @@ class FileResponse(BaseModel):
     uploaded_at: datetime
     uploaded_by: UploaderBrief
     download_url: str
+    preview_url: str
 
 
 class FileList(BaseModel):

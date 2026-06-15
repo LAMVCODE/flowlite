@@ -18,6 +18,7 @@ class RequestTypeCreate(BaseModel):
     name: str = Field(min_length=2)
     description: Optional[str] = None
     default_approver_id: Optional[UUID] = None
+    second_approver_id: Optional[UUID] = None
 
 
 class RequestTypeUpdate(BaseModel):
@@ -25,6 +26,7 @@ class RequestTypeUpdate(BaseModel):
     description: Optional[str] = None
     is_active: Optional[bool] = None
     default_approver_id: Optional[UUID] = None
+    second_approver_id: Optional[UUID] = None
 
 
 class RequestTypeResponse(BaseModel):
@@ -34,6 +36,7 @@ class RequestTypeResponse(BaseModel):
     is_active: bool
     created_at: datetime
     default_approver: Optional[ApproverBrief]
+    second_approver: Optional[ApproverBrief]
 
     class Config:
         from_attributes = True
